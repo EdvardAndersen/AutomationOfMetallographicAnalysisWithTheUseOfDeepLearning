@@ -1,1 +1,198 @@
+//mask for Mg2Si
+setBatchMode(true);
+inputDir = "path to images";
+outputDir = "path where masks are saved";
+list = getFileList(inputDir);
 
+pixel_size = 0.04359; //size of each pixel for scaling
+D_min = 1.5; //smallest diameter that gets analysed
+
+for (i = 0; i < list.length; i++){
+    path = inputDir + File.separator + list[i];
+
+    //open only .tif/.tiff images
+    if (endsWith(list[i], ".tif") || endsWith(list[i], ".tiff")) {
+
+        open(path);
+        run("Set Scale...", "distance=1 known="+pixel_size+" unit=µm");
+
+        //pre processing
+        run("Sharpen");
+        run("Unsharp Mask...", "radius=6 mask=0.5");
+        setThreshold(0, 130);
+        run("Convert to Mask");
+
+        //measuring
+        run("Set Measurements...", "area feret minFeret redirect=None decimal=3");
+        roiManager("Reset");
+        //analyze particles function
+        run("Analyze Particles...", "size=0.05-Infinity show=Nothing add exclude");
+
+        //filter by size
+        for (j = roiManager("count") - 1; j >= 0; j--) {
+            FeretMax = getResult("Feret", j);
+            FeretMin = getResult("MinFeret", j);
+            D_mean = (FeretMax + FeretMin) / 2;
+            if (D_mean < D_min) {
+                roiManager("Select", j);
+                roiManager("Delete");
+                deleteResult(j);
+            }
+        }
+        //create mask
+        newImage("Filtered_Mask", "8-bit black", getWidth(), getHeight(), 1);
+        setForegroundColor(255, 255, 255);
+        for (j = 0; j < roiManager("count"); j++){
+            roiManager("Select", j);
+            run("Fill");
+	    	run("Dilate");
+        }
+        saveAs("Tiff", outputDir + File.separator + "Mg2Si_test_Mask_" + list[i]);
+        close("Results");
+        roiManager("Reset");
+        close();
+		close("Filtered_Mask");
+    }
+}
+setBatchMode(false);
+
+
+
+
+//mask for Mg2Si and AlFeSi
+setBatchMode(true);
+
+//file placement
+inputDir = "path to images";
+outputDir = "path to save masks";
+list = getFileList(inputDir);
+
+pixel_size = 0.04359; 
+D_min = 1; 
+
+for (i = 0; i < list.length; i++){
+    path = inputDir + File.separator + list[i];
+
+    if (endsWith(list[i], ".tif") || endsWith(list[i], ".tiff")) {
+
+        open(path); 
+        run("Set Scale...", "distance=1 known="+pixel_size+" unit=µm");
+
+        //preprocessing
+        run("Subtract Background...", "rolling=50 light sliding disable");
+        run("Enhance Contrast...", "saturated=0.01 normalize");
+        run("Smooth");
+        
+        //setThreshold(0, 190);
+        setAutoThreshold("Default");
+        run("Threshold...");
+        waitForUser("Manual Thresholding","Adjust the threshold for this image.\n" +"Click APPLY in the Threshold window,\n" +"then press OK here to continue.");
+        
+        run("Convert to Mask");
+        //waitForUser("Check Mask", "Verify the binary mask.\nPress OK to continue.");
+        run("Set Measurements...", "area feret minFeret redirect=None decimal=3");
+        roiManager("Reset");
+
+        run("Analyze Particles...", "size=0.05-Infinity show=Nothing add include");
+
+        for (j = roiManager("count") - 1; j >= 0; j--) {
+            FeretMax = getResult("Feret", j);
+            if (FeretMax < D_min) {
+                roiManager("Select", j);
+                roiManager("Delete");
+                deleteResult(j);
+            }
+        }
+
+        newImage("Filtered_Mask", "8-bit black", getWidth(), getHeight(), 1);
+        setForegroundColor(255, 255, 255);
+        for (j = 0; j < roiManager("count"); j++){
+            roiManager("Select", j);
+            run("Fill");
+        }
+        saveAs("Tiff", outputDir + File.separator + "All_Mask_" + list[i]);
+        close("Results");
+        roiManager("Reset");
+        close();
+		close("Filtered_Mask");
+    }
+}
+setBatchMode(false);
+
+
+
+
+//mask for only AlFeSi
+setBatchMode(true);
+inputDirA = "path to masks of both Mg2Si and AlFeSi"
+inputDirB = "path to mask of only Mg2Si"
+outputDir = "path to folder where AlFeSi masks get saved"
+listA = getFileList(inputDirA);
+listB = getFileList(inputDirB);
+
+for (i = 0; i < listA.length; i++) {
+
+    if (endsWith(listA[i], ".tif") || endsWith(listA[i], ".tiff")) {
+
+        //open mask A (Mg2Si + Fe)
+        pathA = inputDirA + File.separator + listA[i];
+        open(pathA);
+        rename("Mask_A");
+        nameA = listA[i];
+        nameB = replace(nameA, "All_Mask", "Mg2Si_test_Mask");
+        //open corresponding mask b
+        pathB = inputDirB + File.separator + nameB;
+
+        if (File.exists(pathB)) {
+            open(pathB);
+            rename("Mask_B");
+            run("Convert to Mask");
+            run("Dilate");
+            run("Dilate");
+            run("Dilate");
+
+            //subtract/remove  Mg2Si from (Mg2Si+Fe)
+            imageCalculator("Subtract create", "Mask_A", "Mask_B");
+            rename("Fe_Mask");
+            run("Convert to Mask");
+            run("Open");
+
+            saveAs("Tiff", outputDir + File.separator + "Fe_" + listA[i]);
+            close("Fe_Mask");
+            close("Mask_B");
+        } else {
+            print("Mask B not found for: " + listA[i]);
+        }
+        close("Mask_A");
+    }
+}
+setBatchMode(false);
+
+
+
+
+//overlay to create RGB mask with red and green phases
+setBatchMode(true);
+maskADir = "path to Mg2Si masks";
+maskBDir = "path to AlFeSi masks";
+outputDir = "save path for ground truth masks";
+listA = getFileList(maskADir);
+listB = getFileList(maskBDir);
+
+for (i = 0; i < listA.length; i++){
+	if (endsWith(listA[i], ".tif") || endsWith(listA[i], ".tiff")){
+
+		open(maskADir + File.separator + listA[i]);
+		rename("maskA");
+		open(maskBDir + File.separator + listB[i]);
+		rename("maskB");
+		
+        imageCalculator("Subtract create", "maskA","maskB");
+        rename("maskA_clean");
+		
+		run("Merge Channels...", "red=maskA_clean green=maskB create");
+		saveAs("PNG", outputDir + "" + listA[i]);
+		close("*");
+	}
+}
+setBatchMode(false);
